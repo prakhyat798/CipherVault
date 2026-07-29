@@ -87,7 +87,7 @@ graph TD
         F -->|User Clicks Save| D
     end
 
-    subgraph 2FA Authenticator Engine (RFC 6238)
+    subgraph TOTP_Engine["2FA Authenticator Engine - RFC 6238"]
         G["Base32 Secret Key"] -->|Web Crypto HMAC-SHA1| H["Dynamic Truncation"]
         H --> I["Live 6-Digit TOTP Code (30s Ticker)"]
     end

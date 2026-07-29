@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CipherVault - Password Manager</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo">
+        <svg class="shield-icon" viewBox="0 0 24 24">
+          <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 6c1.4 0 2.5 1.1 2.5 2.5 0 .9-.5 1.7-1.2 2.1l.7 2.9h-4l.7-2.9c-.7-.4-1.2-1.2-1.2-2.1C9.5 8.1 10.6 7 12 7z"/>
+        </svg>
+        <span class="brand-title">CipherVault</span>
+      </div>
+
+      <div class="header-actions">
+        <button id="lock-btn" class="icon-btn danger-glow" title="Lock Vault" style="display: none;">
+          <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+        </button>
+        <button id="open-options-btn" class="icon-btn" title="Open Dashboard">
+          <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav id="nav-tabs" class="nav-tabs" style="display: none;">
+      <button class="nav-tab active" data-tab="vault-tab">
+        <svg viewBox="0 0 24 24"><path d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z"/></svg>
+        Vault
+      </button>
+      <button class="nav-tab" data-tab="generator-tab">
+        <svg viewBox="0 0 24 24"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg>
+        Generator
+      </button>
+      <button class="nav-tab" data-tab="add-tab">
+        <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+        New Item
+      </button>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-body">
+
+      <!-- View: Setup Master Password -->
+      <section id="view-setup" class="view-panel" style="display: none;">
+        <div class="auth-card">
+          <div class="auth-badge">Initial Setup</div>
+          <h2>Create Your Vault</h2>
+          <p class="auth-subtitle">Set a master password to encrypt and protect all your credentials with AES-256-GCM.</p>
+
+          <div class="form-group">
+            <label for="setup-password">Master Password</label>
+            <input type="password" id="setup-password" placeholder="Min. 8 characters" autocomplete="new-password">
+          </div>
+
+          <div class="form-group">
+            <label for="setup-confirm">Confirm Password</label>
+            <input type="password" id="setup-confirm" placeholder="Repeat master password" autocomplete="new-password">
+          </div>
+
+          <button id="setup-submit-btn" class="btn primary-btn block-btn">Initialize Vault</button>
+          <div id="setup-error" class="error-text"></div>
+
+          <p class="auth-hint">💡 Export your vault as CSV from the Dashboard to migrate between browsers.</p>
+        </div>
+      </section>
+
+      <!-- View: Unlock -->
+      <section id="view-unlock" class="view-panel" style="display: none;">
+        <div class="auth-card">
+          <div class="auth-badge">Vault Locked</div>
+          <h2>Unlock CipherVault</h2>
+          <p class="auth-subtitle">Enter your master password to decrypt your credentials.</p>
+
+          <form id="unlock-form">
+            <div class="form-group">
+              <input type="password" id="unlock-password" placeholder="Master Password" autofocus autocomplete="current-password">
+            </div>
+            <button type="submit" id="unlock-submit-btn" class="btn primary-btn block-btn">
+              <span>Unlock Vault</span>
+            </button>
+            <div id="unlock-error" class="error-text"></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Vault Tab -->
+      <section id="vault-tab" class="tab-panel active" style="display: none;">
+        <div class="search-bar">
+          <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input type="text" id="vault-search" placeholder="Search accounts, domains...">
+        </div>
+
+        <div id="domain-match-banner" class="domain-banner" style="display: none;">
+          <span class="domain-dot"></span>
+          <span>Matched for: <strong id="current-domain-name">...</strong></span>
+        </div>
+
+        <div id="vault-items-list" class="items-list"></div>
+
+        <div id="empty-vault-state" class="empty-state" style="display: none;">
+          <div class="empty-icon">🔐</div>
+          <h3>No credentials stored</h3>
+          <p>Click "New Item" or submit any web form to auto-capture passwords.</p>
+        </div>
+      </section>
+
+      <!-- Generator Tab -->
+      <section id="generator-tab" class="tab-panel" style="display: none;">
+        <div class="generator-box">
+          <div class="generated-display">
+            <input type="text" id="gen-result" readonly value="...">
+            <button id="gen-copy-btn" class="icon-btn text-btn" title="Copy Password">Copy</button>
+          </div>
+
+          <div class="strength-meter-wrap">
+            <div class="strength-bar-bg">
+              <div id="gen-strength-bar" class="strength-bar-fill" style="width: 0%;"></div>
+            </div>
+            <div class="strength-labels">
+              <span id="gen-strength-label">Strength: --</span>
+              <span id="gen-entropy-label">0 bits entropy</span>
+            </div>
+          </div>
+
+          <div class="gen-controls">
+            <div class="slider-group">
+              <div class="slider-header">
+                <span>Length</span>
+                <span id="gen-len-val">16</span>
+              </div>
+              <input type="range" id="gen-length" min="8" max="64" value="16">
+            </div>
+
+            <div class="toggle-grid">
+              <label class="toggle-chip"><input type="checkbox" id="gen-upper" checked><span>A-Z Upper</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="gen-lower" checked><span>a-z Lower</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="gen-nums" checked><span>0-9 Numbers</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="gen-symbols" checked><span>!@# Symbols</span></label>
+            </div>
+          </div>
+
+          <div class="gen-actions">
+            <button id="gen-refresh-btn" class="btn secondary-btn">Regenerate</button>
+            <button id="gen-save-vault-btn" class="btn primary-btn">Save to Vault</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Add Item Tab -->
+      <section id="add-tab" class="tab-panel" style="display: none;">
+        <form id="add-item-form">
+          <input type="hidden" id="item-id">
+
+          <div class="form-group">
+            <label for="item-title">Title / Account Name *</label>
+            <input type="text" id="item-title" placeholder="e.g. GitHub, Google, Netflix" required>
+          </div>
+
+          <div class="form-group">
+            <label for="item-username">Username / Email *</label>
+            <input type="text" id="item-username" placeholder="user@example.com" required>
+          </div>
+
+          <div class="form-group">
+            <label for="item-password">Password *</label>
+            <div class="password-input-wrap">
+              <input type="password" id="item-password" placeholder="••••••••••••" required>
+              <button type="button" id="toggle-item-pass" class="inline-btn">Show</button>
+              <button type="button" id="fill-gen-pass" class="inline-btn gen-fill">Generate</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="item-totp">2FA Secret Key (TOTP)</label>
+            <input type="text" id="item-totp" placeholder="Base32 key or otpauth:// URI" autocomplete="off">
+            <span class="input-hint">Generates live 6-digit codes compatible with Google / Microsoft Authenticator.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="item-url">Website URL</label>
+            <input type="url" id="item-url" placeholder="https://github.com">
+          </div>
+
+          <div class="form-group">
+            <label for="item-notes">Notes (Encrypted)</label>
+            <textarea id="item-notes" rows="2" placeholder="Backup codes, hints..."></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" id="cancel-add-btn" class="btn secondary-btn">Cancel</button>
+            <button type="submit" class="btn primary-btn">Save Credential</button>
+          </div>
+        </form>
+      </section>
+
+    </main>
+
+    <div id="toast" class="toast-notification">Notification</div>
+  </div>
+
+  <script src="../crypto.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+/* CipherVault In-Page Autofill & Auto-Capture Prompt Styling */
+.ciphervault-badge-wrapper {
+  position: relative !important;
+  display: inline-block !important;
+}
+
+.ciphervault-input-badge {
+  position: absolute !important;
+  right: 10px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 22px !important;
+  height: 22px !important;
+  background: linear-gradient(135deg, #0f172a 0%, #065f46 100%) !important;
+  border: 1px solid rgba(16, 185, 129, 0.5) !important;
+  border-radius: 6px !important;
+  cursor: pointer !important;
+  z-index: 999999 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+  transition: all 0.2s ease !important;
+}
+
+.ciphervault-input-badge:hover {
+  transform: translateY(-50%) scale(1.1) !important;
+  border-color: #10b981 !important;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.6) !important;
+}
+
+.ciphervault-input-badge svg {
+  width: 14px !important;
+  height: 14px !important;
+  fill: #10b981 !important;
+}
+
+/* In-Page Quick Fill Modal */
+.ciphervault-autofill-modal {
+  position: fixed !important;
+  top: 20px !important;
+  right: 20px !important;
+  width: 320px !important;
+  background: #0f172a !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  border-radius: 12px !important;
+  padding: 16px !important;
+  color: #f8fafc !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6) !important;
+  z-index: 9999999 !important;
+  backdrop-filter: blur(12px) !important;
+  animation: cvSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Auto-Capture "Save Password?" Floating Toast Prompt */
+.ciphervault-save-prompt {
+  position: fixed !important;
+  top: 24px !important;
+  right: 24px !important;
+  width: 330px !important;
+  background: linear-gradient(135deg, #090d16 0%, #0f172a 100%) !important;
+  border: 1px solid rgba(16, 185, 129, 0.4) !important;
+  border-radius: 14px !important;
+  padding: 18px !important;
+  color: #fff !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7), 0 0 20px rgba(16, 185, 129, 0.2) !important;
+  z-index: 99999999 !important;
+  backdrop-filter: blur(16px) !important;
+  animation: cvPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+@keyframes cvPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(-15px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.cv-prompt-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: #10b981 !important;
+  margin-bottom: 8px !important;
+}
+
+.cv-prompt-body {
+  font-size: 12px !important;
+  color: #94a3b8 !important;
+  margin-bottom: 14px !important;
+  line-height: 1.4 !important;
+}
+
+.cv-prompt-body strong {
+  color: #fff !important;
+}
+
+.cv-prompt-actions {
+  display: flex !important;
+  gap: 8px !important;
+}
+
+.cv-prompt-btn {
+  flex: 1 !important;
+  padding: 8px 12px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  border: none !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.cv-btn-save {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+  color: #042f2e !important;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3) !important;
+}
+
+.cv-btn-save:hover {
+  transform: translateY(-1px) !important;
+  box-shadow: 0 6px 14px rgba(16, 185, 129, 0.4) !important;
+}
+
+.cv-btn-ignore {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #94a3b8 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.cv-btn-ignore:hover {
+  background: rgba(255, 255, 255, 0.15) !important;
+  color: #fff !important;
+}
+
+@keyframes cvSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

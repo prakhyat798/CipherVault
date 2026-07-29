@@ -1,0 +1,26 @@
+# OS / System Files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python / Scripts
+__pycache__/
+*.pyc
+*.pyo
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node / Package logs (if applicable)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment & Secrets
+.env
+.env.local
+*.pem

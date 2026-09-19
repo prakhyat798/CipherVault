@@ -5,6 +5,84 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  const chrome = (typeof window !== 'undefined' && window.chrome?.storage?.local)
+    ? window.chrome
+    : {
+        storage: {
+          local: {
+            get(keys, cb) {
+              const res = {};
+              const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}));
+              list.forEach((k) => {
+                const val = localStorage.getItem('ciphervault_' + k);
+                if (val !== null) {
+                  try { res[k] = JSON.parse(val); } catch (_) {}
+                }
+              });
+              if (typeof cb === 'function') cb(res);
+              return Promise.resolve(res);
+            },
+            set(items, cb) {
+              Object.entries(items || {}).forEach(([k, v]) => {
+                try { localStorage.setItem('ciphervault_' + k, JSON.stringify(v)); } catch (_) {}
+              });
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            remove(keys, cb) {
+              const list = Array.isArray(keys) ? keys : [keys];
+              list.forEach((k) => localStorage.removeItem('ciphervault_' + k));
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            clear(cb) {
+              Object.keys(localStorage).forEach((k) => {
+                if (k.startsWith('ciphervault_')) localStorage.removeItem(k);
+              });
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            }
+          },
+          session: {
+            get(keys, cb) {
+              const res = {};
+              if (typeof cb === 'function') cb(res);
+              return Promise.resolve(res);
+            },
+            set(items, cb) {
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            remove(keys, cb) {
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            }
+          }
+        },
+        runtime: {
+          id: 'ciphervault-mock',
+          getURL(p) { return p ? `${location.origin}/${p.replace(/^\//, '')}` : location.origin; },
+          sendMessage(msg, cb) {
+            if (typeof cb === 'function') setTimeout(() => cb({ status: 'ok', isUnlocked: true }), 0);
+            return Promise.resolve({ status: 'ok', isUnlocked: true });
+          },
+          onMessage: { addListener() {}, removeListener() {} }
+        },
+        tabs: {
+          query(opts, cb) {
+            if (typeof cb === 'function') cb([{ id: 1, url: window.location.href }]);
+          },
+          sendMessage(id, msg, cb) {
+            if (typeof cb === 'function') cb({ status: 'ok' });
+          }
+        },
+        alarms: {
+          create() {},
+          clear() {},
+          onAlarm: { addListener() {} }
+        }
+      };
+
   let activeKey = null;
   let decryptedVault = [];
 
@@ -137,14 +215,29 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const salt = CryptoEngine.base64ToBytes(data.vaultMeta.salt);
-        const hash = await CryptoEngine.hashPassword(pass, salt);
+        const derivedKey = await CryptoEngine.deriveKey(pass, salt);
 
-        if (hash !== data.vaultMeta.hash) {
+        let isValid = false;
+        if (data.vaultMeta.authCheck) {
+          isValid = await CryptoEngine.verifyKey(data.vaultMeta.authCheck, derivedKey);
+        } else if (data.vaultMeta.hash) {
+          // Legacy fallback: check hash and upgrade schema
+          const hash = await CryptoEngine.hashPassword(pass, salt);
+          if (hash === data.vaultMeta.hash) {
+            isValid = true;
+            const authCheck = await CryptoEngine.createAuthCheck(derivedKey);
+            const updatedMeta = { ...data.vaultMeta, authCheck };
+            delete updatedMeta.hash;
+            await chrome.storage.local.set({ vaultMeta: updatedMeta });
+          }
+        }
+
+        if (!isValid) {
           dashUnlockErr.innerText = 'Incorrect Master Password.';
           return;
         }
 
-        activeKey = await CryptoEngine.deriveKey(pass, salt);
+        activeKey = derivedKey;
         window.tempKey = activeKey;
         await loadVaultData();
 
@@ -174,12 +267,12 @@ document.addEventListener('DOMContentLoaded', () => {
         let csvContent = "Title,Username,Password,URL,Notes,2FA Secret\n";
         decryptedVault.forEach(item => {
           const row = [
-            `"${(item.title || '').replace(/"/g, '""')}"`,
-            `"${(item.username || '').replace(/"/g, '""')}"`,
-            `"${(item.password || '').replace(/"/g, '""')}"`,
-            `"${(item.url || '').replace(/"/g, '""')}"`,
-            `"${(item.notes || '').replace(/"/g, '""')}"`,
-            `"${(item.totp || '').replace(/"/g, '""')}"`
+            sanitizeCsvCell(item.title),
+            sanitizeCsvCell(item.username),
+            sanitizeCsvCell(item.password),
+            sanitizeCsvCell(item.url),
+            sanitizeCsvCell(item.notes),
+            sanitizeCsvCell(item.totp)
           ];
           csvContent += row.join(",") + "\n";
         });
@@ -329,12 +422,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
+      const safeUrl = sanitizeUrl(item.url);
+      const urlCellHtml = safeUrl
+        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:#06b6d4; text-decoration:none;">${escapeHtml(safeUrl)}</a>`
+        : (item.url ? `<span>${escapeHtml(item.url)}</span>` : '<span style="color:#64748b;">N/A</span>');
+
       tr.innerHTML = `
         <td><strong>${escapeHtml(item.title)}</strong></td>
         <td>${escapeHtml(item.username)}</td>
         <td><span class="pass-font">••••••••••••</span></td>
         <td>${totpBadge}</td>
-        <td>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" style="color:#06b6d4; text-decoration:none;">${escapeHtml(item.url)}</a>` : '<span style="color:#64748b;">N/A</span>'}</td>
+        <td>${urlCellHtml}</td>
         <td>
           <div class="table-actions">
             <button class="tbl-btn copy-pass-btn">Copy Pass</button>
@@ -345,8 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
 
       tr.querySelector('.copy-pass-btn').onclick = () => {
-        navigator.clipboard.writeText(item.password);
-        showToast('Password copied to clipboard!');
+        copyToClipboardSecure(item.password, 'Password');
       };
 
       const copyTotp = tr.querySelector('.copy-totp-btn');
@@ -354,8 +451,7 @@ document.addEventListener('DOMContentLoaded', () => {
         copyTotp.onclick = async () => {
           const latest = await CryptoEngine.generateTOTP(item.totp);
           if (latest) {
-            navigator.clipboard.writeText(latest.code);
-            showToast(`2FA Code (${latest.code}) Copied!`);
+            copyToClipboardSecure(latest.code, `2FA Code (${latest.code})`);
           }
         };
       }
@@ -518,21 +614,32 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = async (e) => {
       try {
         if (file.name.endsWith('.csv')) {
-          const lines = e.target.result.split('\\n');
+          const rows = parseCsvRows(e.target.result);
           let newItemsCount = 0;
-          for (let i = 1; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line) continue;
-            const matches = line.match(/(?<=^|,)(?:"([^"]*)"|([^,]*))/g);
-            if (matches && matches.length >= 6) {
-              const [title, username, password, url, notes, totp] = matches.map(m => m.replace(/^"|"$/g, '').replace(/""/g, '"'));
-              if (title && username && password) {
-                decryptedVault.unshift({
-                  id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
-                  title, username, password, url, notes, totp, updatedAt: Date.now()
-                });
-                newItemsCount++;
-              }
+          // Skip header row at index 0
+          for (let i = 1; i < rows.length; i++) {
+            const cells = rows[i];
+            if (!cells || cells.length < 3) continue;
+
+            const title = cleanCsvCell(cells[0]);
+            const username = cleanCsvCell(cells[1]);
+            const password = cleanCsvCell(cells[2]);
+            const url = cleanCsvCell(cells[3] || '');
+            const notes = cleanCsvCell(cells[4] || '');
+            const totp = cleanCsvCell(cells[5] || '');
+
+            if (title && username && password) {
+              decryptedVault.unshift({
+                id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+                title,
+                username,
+                password,
+                url,
+                notes,
+                totp,
+                updatedAt: Date.now()
+              });
+              newItemsCount++;
             }
           }
           if (newItemsCount > 0) {
@@ -558,6 +665,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       } catch (err) {
+        console.error('Import error:', err);
         showToast('Error parsing backup file.');
       }
     };
@@ -572,6 +680,12 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     changePassMsg.innerText = '';
 
+    if (!activeKey) {
+      changePassMsg.innerText = 'Please unlock the dashboard first.';
+      changePassMsg.style.color = '#ef4444';
+      return;
+    }
+
     const curr = changeCurrPass.value;
     const newP = changeNewPass.value;
 
@@ -582,31 +696,53 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     try {
-      const data = await chrome.storage.local.get(['vaultMeta']);
-      const salt = CryptoEngine.base64ToBytes(data.vaultMeta.salt);
-      const currHash = await CryptoEngine.hashPassword(curr, salt);
+      const data = await chrome.storage.local.get(['vaultMeta', 'encryptedVault']);
+      if (!data.vaultMeta) {
+        changePassMsg.innerText = 'Vault not initialized.';
+        changePassMsg.style.color = '#ef4444';
+        return;
+      }
 
-      if (currHash !== data.vaultMeta.hash) {
+      const salt = CryptoEngine.base64ToBytes(data.vaultMeta.salt);
+      const currDerivedKey = await CryptoEngine.deriveKey(curr, salt);
+
+      let isValid = false;
+      if (data.vaultMeta.authCheck) {
+        isValid = await CryptoEngine.verifyKey(data.vaultMeta.authCheck, currDerivedKey);
+      } else if (data.vaultMeta.hash) {
+        const currHash = await CryptoEngine.hashPassword(curr, salt);
+        isValid = (currHash === data.vaultMeta.hash);
+      }
+
+      if (!isValid) {
         changePassMsg.innerText = 'Current Master Password incorrect.';
         changePassMsg.style.color = '#ef4444';
         return;
       }
 
+      // Ensure decrypted vault data is loaded using verified key to prevent data loss
+      if (data.encryptedVault && data.encryptedVault.ciphertext) {
+        const jsonStr = await CryptoEngine.decrypt(data.encryptedVault.ciphertext, data.encryptedVault.iv, currDerivedKey);
+        decryptedVault = JSON.parse(jsonStr);
+      }
+
       const newSalt = CryptoEngine.getRandomBytes(CryptoEngine.SALT_BYTE_LENGTH);
       const newSaltBase64 = CryptoEngine.bytesToBase64(newSalt);
-      const newHash = await CryptoEngine.hashPassword(newP, newSalt);
       const newKey = await CryptoEngine.deriveKey(newP, newSalt);
+      const newAuthCheck = await CryptoEngine.createAuthCheck(newKey);
 
       const jsonStr = JSON.stringify(decryptedVault);
       const newEncrypted = await CryptoEngine.encrypt(jsonStr, newKey);
 
       await chrome.storage.local.set({
-        vaultMeta: { salt: newSaltBase64, hash: newHash, created: Date.now() },
+        vaultMeta: { salt: newSaltBase64, authCheck: newAuthCheck, created: Date.now() },
         encryptedVault: newEncrypted
       });
 
       activeKey = newKey;
       window.tempKey = newKey;
+
+      chrome.runtime.sendMessage({ action: 'CACHE_VAULT_FOR_AUTOFILL', items: decryptedVault }).catch(() => {});
 
       changeMasterForm.reset();
       changePassMsg.innerText = 'Master password updated & vault re-encrypted!';
@@ -622,6 +758,110 @@ document.addEventListener('DOMContentLoaded', () => {
   // ──────────────────────────────────────────────
   // Utilities
   // ──────────────────────────────────────────────
+
+  let activeClipboardTimeout = null;
+
+  async function copyToClipboardSecure(text, label) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      chrome.storage.local.get(['vaultSettings'], (res) => {
+        const secs = res.vaultSettings?.clipboardClearSeconds ?? 30;
+        if (secs > 0) {
+          showToast(`${label} copied (auto-clears in ${secs}s)`);
+          if (activeClipboardTimeout) clearTimeout(activeClipboardTimeout);
+          activeClipboardTimeout = setTimeout(async () => {
+            try {
+              const currentText = await navigator.clipboard.readText();
+              if (currentText === text) {
+                await navigator.clipboard.writeText('');
+                showToast('Clipboard cleared for security');
+              }
+            } catch (_) {
+              try { await navigator.clipboard.writeText(''); } catch (__) {}
+            }
+          }, secs * 1000);
+        } else {
+          showToast(`${label} copied to clipboard`);
+        }
+      });
+    } catch (err) {
+      console.error('Clipboard write failed:', err);
+      showToast('Failed to copy to clipboard');
+    }
+  }
+
+  function sanitizeCsvCell(val) {
+    let str = val == null ? '' : String(val);
+    if (/^[\=\+\-\@\t\r]/.test(str)) {
+      str = "'" + str;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
+  function cleanCsvCell(val) {
+    let str = (val || '').replace(/^"|"$/g, '').replace(/""/g, '"').trim();
+    if (/^'[\=\+\-\@]/.test(str)) {
+      str = str.substring(1);
+    }
+    return str;
+  }
+
+  function parseCsvRows(text) {
+    const rows = [];
+    let currentRow = [];
+    let currentCell = '';
+    let insideQuote = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      const nextChar = text[i + 1];
+
+      if (char === '"') {
+        if (insideQuote && nextChar === '"') {
+          currentCell += '"';
+          i++;
+        } else {
+          insideQuote = !insideQuote;
+        }
+      } else if (char === ',' && !insideQuote) {
+        currentRow.push(currentCell.trim());
+        currentCell = '';
+      } else if ((char === '\r' || char === '\n') && !insideQuote) {
+        if (char === '\r' && nextChar === '\n') i++;
+        currentRow.push(currentCell.trim());
+        if (currentRow.some(c => c.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentCell = '';
+      } else {
+        currentCell += char;
+      }
+    }
+    if (currentCell.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentCell.trim());
+      if (currentRow.some(c => c.length > 0)) {
+        rows.push(currentRow);
+      }
+    }
+    return rows;
+  }
+
+  function sanitizeUrl(rawUrl) {
+    if (!rawUrl) return null;
+    try {
+      let normalized = rawUrl.trim();
+      if (!/^https?:\/\//i.test(normalized)) {
+        normalized = 'https://' + normalized;
+      }
+      const parsed = new URL(normalized);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+    } catch (e) {}
+    return null;
+  }
 
   function downloadFile(blob, filename) {
     const url = URL.createObjectURL(blob);
@@ -646,6 +886,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function escapeHtml(str) {
-    return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return (str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 });

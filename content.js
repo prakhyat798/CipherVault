@@ -5,6 +5,10 @@
  */
 
 (function () {
+  const chrome = (typeof window !== 'undefined' && window.chrome?.storage?.local)
+    ? window.chrome
+    : (window.__cvMockChrome || window.chrome);
+
   const BADGE_CLASS = 'ciphervault-input-badge';
 
   /**
@@ -28,6 +32,37 @@
   }
 
   let lastCapturedPassword = '';
+
+  let cvShadowHost = null;
+  let cvShadowRoot = null;
+
+  /**
+   * Retrieves or creates an isolated Shadow Root for CipherVault UI elements
+   */
+  function getOrCreateShadowRoot() {
+    if (cvShadowRoot && cvShadowHost && cvShadowHost.isConnected) {
+      return cvShadowRoot;
+    }
+    if (cvShadowHost) {
+      try { cvShadowHost.remove(); } catch (_) {}
+    }
+
+    cvShadowHost = document.createElement('div');
+    cvShadowHost.id = 'ciphervault-extension-root';
+    cvShadowHost.style.cssText = 'all: initial !important; position: static !important; z-index: 2147483647 !important;';
+
+    cvShadowRoot = cvShadowHost.attachShadow({ mode: 'open' });
+
+    if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = chrome.runtime.getURL('content.css');
+      cvShadowRoot.appendChild(link);
+    }
+
+    (document.body || document.documentElement).appendChild(cvShadowHost);
+    return cvShadowRoot;
+  }
 
   /**
    * Attaches quick fill badge to password fields and 2FA OTP fields
@@ -124,7 +159,8 @@
    * Renders the Floating "Save Password to CipherVault?" Auto-Capture Modal
    */
   function showAutoSavePromptModal(cred) {
-    const existing = document.querySelector('.ciphervault-save-prompt');
+    const shadow = getOrCreateShadowRoot();
+    const existing = shadow.querySelector('.ciphervault-save-prompt');
     if (existing) existing.remove();
 
     const prompt = document.createElement('div');
@@ -150,7 +186,7 @@
       </div>
     `;
 
-    document.body.appendChild(prompt);
+    shadow.appendChild(prompt);
 
     // Prevent prompt from closing when clicking inside the input
     prompt.querySelector('#cv-prompt-username-input').addEventListener('click', (e) => e.stopPropagation());
@@ -224,7 +260,8 @@
   }
 
   function showAutofillModal(matches, targetInput, usernameInput, hostname, isAllItems) {
-    const existing = document.querySelector('.ciphervault-autofill-modal');
+    const shadow = getOrCreateShadowRoot();
+    const existing = shadow.querySelector('.ciphervault-autofill-modal');
     if (existing) existing.remove();
 
     const modal = document.createElement('div');
@@ -237,13 +274,13 @@
       </div>
       <div class="ciphervault-modal-body">
         <p style="font-size:12px; color:#94a3b8; margin-bottom:10px;">
-          ${isAllItems ? `No exact match for <strong>${hostname}</strong>. Pick account:` : `Select account for <strong>${hostname}</strong>:`}
+          Select account for <strong>${escapeHtml(hostname)}</strong>:
         </p>
         <div id="cv-modal-items"></div>
       </div>
     `;
 
-    document.body.appendChild(modal);
+    shadow.appendChild(modal);
 
     const closeBtn = modal.querySelector('.ciphervault-modal-close');
     closeBtn.onclick = () => modal.remove();
@@ -289,7 +326,9 @@
   }
 
   function showToast(msg) {
+    const shadow = getOrCreateShadowRoot();
     const toast = document.createElement('div');
+    toast.className = 'ciphervault-toast';
     toast.style.cssText = `
       position: fixed;
       bottom: 24px;
@@ -301,17 +340,22 @@
       font-family: system-ui, sans-serif;
       font-size: 13px;
       font-weight: 600;
-      z-index: 9999999;
+      z-index: 2147483647;
       box-shadow: 0 4px 12px rgba(0,0,0,0.4);
       animation: cvSlideIn 0.2s ease;
     `;
     toast.innerText = msg;
-    document.body.appendChild(toast);
+    shadow.appendChild(toast);
     setTimeout(() => toast.remove(), 2500);
   }
 
   function escapeHtml(str) {
-    return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return (str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   if (typeof chrome !== 'undefined' && chrome.runtime) {

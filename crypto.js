@@ -77,8 +77,45 @@ const CryptoEngine = {
     );
   },
 
+  AUTH_SENTINEL: 'CIPHERVAULT_KEY_VALID_V1',
+
   /**
-   * Creates a SHA-256 hash string for master password verification (with salt)
+   * Generates a cryptographically secure unbiased random integer in [0, max - 1]
+   */
+  getRandomInt(max) {
+    if (max <= 0) return 0;
+    const maxUint32 = 0xFFFFFFFF;
+    const limit = maxUint32 - (maxUint32 % max);
+    const buffer = new Uint32Array(1);
+    do {
+      globalThis.crypto.getRandomValues(buffer);
+    } while (buffer[0] >= limit);
+    return buffer[0] % max;
+  },
+
+  /**
+   * Generates an AES-GCM authentication verification token (sentinel)
+   */
+  async createAuthCheck(cryptoKey) {
+    return this.encrypt(this.AUTH_SENTINEL, cryptoKey);
+  },
+
+  /**
+   * Verifies an AES-GCM CryptoKey against the stored authCheck sentinel
+   */
+  async verifyKey(authCheck, cryptoKey) {
+    if (!authCheck || !authCheck.ciphertext || !authCheck.iv) return false;
+    try {
+      const decrypted = await this.decrypt(authCheck.ciphertext, authCheck.iv, cryptoKey);
+      return decrypted === this.AUTH_SENTINEL;
+    } catch (err) {
+      return false;
+    }
+  },
+
+  /**
+   * Creates a SHA-256 hash string for legacy master password verification (with salt).
+   * Maintained for backward-compatible migration of legacy vaults.
    */
   async hashPassword(password, salt) {
     const encoder = new TextEncoder();
@@ -235,24 +272,23 @@ const CryptoEngine = {
 
     if (uppercase) {
       pool += upperChars;
-      mandatory.push(upperChars[Math.floor(Math.random() * upperChars.length)]);
+      mandatory.push(upperChars[this.getRandomInt(upperChars.length)]);
     }
     if (lowercase) {
       pool += lowerChars;
-      mandatory.push(lowerChars[Math.floor(Math.random() * lowerChars.length)]);
+      mandatory.push(lowerChars[this.getRandomInt(lowerChars.length)]);
     }
     if (numbers) {
       pool += numberChars;
-      mandatory.push(numberChars[Math.floor(Math.random() * numberChars.length)]);
+      mandatory.push(numberChars[this.getRandomInt(numberChars.length)]);
     }
     if (symbols) {
       pool += symbolChars;
-      mandatory.push(symbolChars[Math.floor(Math.random() * symbolChars.length)]);
+      mandatory.push(symbolChars[this.getRandomInt(symbolChars.length)]);
     }
 
     if (!pool) pool = lowerChars + numberChars;
 
-    const randomBytes = this.getRandomBytes(length);
     const result = [];
 
     for (let i = 0; i < mandatory.length && i < length; i++) {
@@ -260,13 +296,11 @@ const CryptoEngine = {
     }
 
     for (let i = result.length; i < length; i++) {
-      const randomIndex = randomBytes[i] % pool.length;
-      result.push(pool[randomIndex]);
+      result.push(pool[this.getRandomInt(pool.length)]);
     }
 
-    const shuffleBytes = this.getRandomBytes(result.length);
     for (let i = result.length - 1; i > 0; i--) {
-      const j = shuffleBytes[i] % (i + 1);
+      const j = this.getRandomInt(i + 1);
       const temp = result[i];
       result[i] = result[j];
       result[j] = temp;

@@ -5,6 +5,84 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  const chrome = (typeof window !== 'undefined' && window.chrome?.storage?.local)
+    ? window.chrome
+    : {
+        storage: {
+          local: {
+            get(keys, cb) {
+              const res = {};
+              const list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}));
+              list.forEach((k) => {
+                const val = localStorage.getItem('ciphervault_' + k);
+                if (val !== null) {
+                  try { res[k] = JSON.parse(val); } catch (_) {}
+                }
+              });
+              if (typeof cb === 'function') cb(res);
+              return Promise.resolve(res);
+            },
+            set(items, cb) {
+              Object.entries(items || {}).forEach(([k, v]) => {
+                try { localStorage.setItem('ciphervault_' + k, JSON.stringify(v)); } catch (_) {}
+              });
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            remove(keys, cb) {
+              const list = Array.isArray(keys) ? keys : [keys];
+              list.forEach((k) => localStorage.removeItem('ciphervault_' + k));
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            clear(cb) {
+              Object.keys(localStorage).forEach((k) => {
+                if (k.startsWith('ciphervault_')) localStorage.removeItem(k);
+              });
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            }
+          },
+          session: {
+            get(keys, cb) {
+              const res = {};
+              if (typeof cb === 'function') cb(res);
+              return Promise.resolve(res);
+            },
+            set(items, cb) {
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            },
+            remove(keys, cb) {
+              if (typeof cb === 'function') cb();
+              return Promise.resolve();
+            }
+          }
+        },
+        runtime: {
+          id: 'ciphervault-mock',
+          getURL(p) { return p ? `${location.origin}/${p.replace(/^\//, '')}` : location.origin; },
+          sendMessage(msg, cb) {
+            if (typeof cb === 'function') setTimeout(() => cb({ status: 'ok', isUnlocked: true }), 0);
+            return Promise.resolve({ status: 'ok', isUnlocked: true });
+          },
+          onMessage: { addListener() {}, removeListener() {} }
+        },
+        tabs: {
+          query(opts, cb) {
+            if (typeof cb === 'function') cb([{ id: 1, url: window.location.href }]);
+          },
+          sendMessage(id, msg, cb) {
+            if (typeof cb === 'function') cb({ status: 'ok' });
+          }
+        },
+        alarms: {
+          create() {},
+          clear() {},
+          onAlarm: { addListener() {} }
+        }
+      };
+
   let activeKey = null;
   let decryptedItems = [];
   let currentDomain = '';
@@ -181,15 +259,15 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const salt       = CryptoEngine.getRandomBytes(CryptoEngine.SALT_BYTE_LENGTH);
       const saltBase64 = CryptoEngine.bytesToBase64(salt);
-      const masterHash = await CryptoEngine.hashPassword(pass, salt);
 
       activeKey      = await CryptoEngine.deriveKey(pass, salt);
       window.tempKey = activeKey;
 
+      const authCheck = await CryptoEngine.createAuthCheck(activeKey);
       const encrypted = await CryptoEngine.encrypt(JSON.stringify([]), activeKey);
 
       await chrome.storage.local.set({
-        vaultMeta:      { salt: saltBase64, hash: masterHash, created: Date.now() },
+        vaultMeta: { salt: saltBase64, authCheck, created: Date.now() },
         encryptedVault: encrypted
       });
 
@@ -218,15 +296,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const meta = data.vaultMeta;
       if (!meta) { showView('setup'); return; }
 
-      const salt         = CryptoEngine.base64ToBytes(meta.salt);
-      const computedHash = await CryptoEngine.hashPassword(pass, salt);
+      const salt = CryptoEngine.base64ToBytes(meta.salt);
+      activeKey  = await CryptoEngine.deriveKey(pass, salt);
 
-      if (computedHash !== meta.hash) {
+      let isValid = false;
+      if (meta.authCheck) {
+        isValid = await CryptoEngine.verifyKey(meta.authCheck, activeKey);
+      } else if (meta.hash) {
+        // Legacy vault fallback: check hash and immediately upgrade schema
+        const computedHash = await CryptoEngine.hashPassword(pass, salt);
+        if (computedHash === meta.hash) {
+          isValid = true;
+          const authCheck = await CryptoEngine.createAuthCheck(activeKey);
+          const updatedMeta = { ...meta, authCheck };
+          delete updatedMeta.hash;
+          await chrome.storage.local.set({ vaultMeta: updatedMeta });
+        }
+      }
+
+      if (!isValid) {
+        activeKey = null;
         unlockError.innerText = 'Incorrect Master Password.';
         return;
       }
 
-      activeKey      = await CryptoEngine.deriveKey(pass, salt);
       window.tempKey = activeKey;
 
       await loadAndDecryptVault(data.encryptedVault);
@@ -246,15 +339,15 @@ document.addEventListener('DOMContentLoaded', () => {
   async function loadAndDecryptVault(storedEncryptedData) {
     try {
       let encData = storedEncryptedData;
-      let hasPendingCapturedItems = false;
 
       if (!encData) {
         const res = await chrome.storage.local.get(['encryptedVault', 'autoCapturedItems']);
         encData = res.encryptedVault;
 
+        // One-time migration of any legacy plaintext captured items
         if (res.autoCapturedItems && Array.isArray(res.autoCapturedItems) && res.autoCapturedItems.length > 0) {
           decryptedItems = [...res.autoCapturedItems];
-          hasPendingCapturedItems = true;
+          await chrome.storage.local.remove('autoCapturedItems');
         }
       }
 
@@ -265,10 +358,24 @@ document.addEventListener('DOMContentLoaded', () => {
         vaultItems.forEach(i => { if (!existingIds.has(i.id)) decryptedItems.push(i); });
       }
 
-      if (hasPendingCapturedItems) {
-        await saveVaultData();
-        await chrome.storage.local.remove('autoCapturedItems');
-      }
+      // Merge any pending captured items from background session
+      chrome.runtime.sendMessage({ action: 'GET_PENDING_CAPTURED_ITEMS' }, async (res) => {
+        if (res?.status === 'ok' && Array.isArray(res.items) && res.items.length > 0) {
+          const existingIds = new Set(decryptedItems.map(i => i.id));
+          let hasNew = false;
+          res.items.forEach(i => {
+            if (!existingIds.has(i.id)) {
+              decryptedItems.unshift(i);
+              hasNew = true;
+            }
+          });
+          if (hasNew) {
+            await saveVaultData();
+            chrome.runtime.sendMessage({ action: 'ACK_PENDING_CAPTURED_ITEMS' }).catch(() => {});
+            renderVaultItems();
+          }
+        }
+      });
 
     } catch (err) {
       console.error('Decryption failed:', err);
@@ -562,8 +669,36 @@ document.addEventListener('DOMContentLoaded', () => {
   // Utilities
   // ──────────────────────────────────────────────
 
-  function copyToClipboard(text, msg) {
-    navigator.clipboard.writeText(text).then(() => showToast(msg || 'Copied'));
+  let activeClipboardTimeout = null;
+
+  async function copyToClipboard(text, msg) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      chrome.storage.local.get(['vaultSettings'], (res) => {
+        const secs = res.vaultSettings?.clipboardClearSeconds ?? 30;
+        if (secs > 0) {
+          showToast(`${msg || 'Copied'} (auto-clears in ${secs}s)`);
+          if (activeClipboardTimeout) clearTimeout(activeClipboardTimeout);
+          activeClipboardTimeout = setTimeout(async () => {
+            try {
+              const currentText = await navigator.clipboard.readText();
+              if (currentText === text) {
+                await navigator.clipboard.writeText('');
+                showToast('Clipboard cleared for security');
+              }
+            } catch (_) {
+              try { await navigator.clipboard.writeText(''); } catch (__) {}
+            }
+          }, secs * 1000);
+        } else {
+          showToast(msg || 'Copied');
+        }
+      });
+    } catch (err) {
+      console.error('Clipboard write error:', err);
+      showToast('Failed to copy to clipboard');
+    }
   }
 
   function showToast(msg) {
@@ -573,6 +708,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function escapeHtml(str) {
-    return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return (str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 });

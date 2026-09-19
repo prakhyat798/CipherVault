@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CipherVault - Showcase, 2FA & Auto-Capture Testbench</title>
-  <link rel="stylesheet" href="options/options.css">
-  <link rel="stylesheet" href="content.css">
+  <title>CipherVault - Developer Testbench & In-Page Simulator</title>
+  <link rel="stylesheet" href="../options/options.css">
+  <link rel="stylesheet" href="../content.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -22,7 +22,7 @@
     }
 
     .hero-text h1 {
-      font-size: 32px;
+      font-size: 30px;
       font-weight: 800;
       margin-bottom: 8px;
       background: linear-gradient(135deg, #fff 40%, var(--accent-emerald) 100%);
@@ -33,7 +33,7 @@
     .hero-text p {
       color: var(--text-muted);
       max-width: 600px;
-      font-size: 15px;
+      font-size: 14px;
       line-height: 1.5;
     }
 
@@ -107,6 +107,23 @@
       color: var(--accent-emerald);
       font-weight: 600;
     }
+
+    .dev-reset-btn {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    .dev-reset-btn:hover {
+      background: rgba(239, 68, 68, 0.4);
+      border-color: #ef4444;
+      color: #fff;
+    }
   </style>
 </head>
 <body>
@@ -119,7 +136,7 @@
         </svg>
         <div class="brand-text">
           <span class="title">CipherVault</span>
-          <span class="version">Portfolio Demo</span>
+          <span class="version">Dev Testbench</span>
         </div>
       </div>
 
@@ -136,11 +153,13 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="badges-list">
+        <button id="dev-reset-btn" class="dev-reset-btn" onclick="resetDevStorage()" title="Clear mock vault and start fresh">
+          &#x21bb; Reset Mock Vault (Dev)
+        </button>
+        <div class="badges-list" style="margin-top: 14px;">
           <span class="tech-pill">Manifest V3</span>
           <span class="tech-pill">AES-256-GCM</span>
-          <span class="tech-pill">Google SSO</span>
-          <span class="tech-pill">Auto-Capture</span>
+          <span class="tech-pill">Dev Isolated</span>
         </div>
       </div>
     </aside>
@@ -149,15 +168,15 @@
     <main class="content-area">
       <div class="hero-banner">
         <div class="hero-text">
-          <h1>CipherVault Extension, 2FA & Auto-Capture</h1>
-          <p>Zero-Knowledge Password Container featuring Automatic Password Capture on Login, Google SSO Cloud Sync, Built-in 2FA Authenticator, and Web Crypto AES-256-GCM.</p>
+          <h1>CipherVault Developer Testbench</h1>
+          <p>Isolated developer test environment for testing popup authentication, 2FA code generation, in-page form detection, and auto-capture prompts without needing to reload the Chrome extension.</p>
         </div>
       </div>
 
       <div id="demo-popup-view" class="demo-grid">
         <!-- Frame 1: Live Extension Popup -->
         <div class="popup-frame-box">
-          <iframe src="popup/popup.html" id="popup-iframe"></iframe>
+          <iframe src="../popup/popup.html" id="popup-iframe"></iframe>
         </div>
 
         <!-- Frame 2: Simulated Target Website for Autofill & Auto-Capture Testing -->
@@ -166,15 +185,15 @@
           <p>Submit the form below to test the automatic <strong>"Save Password to CipherVault?"</strong> prompt modal live!</p>
 
           <form class="test-form" onsubmit="event.preventDefault(); return false;">
-            <h4>GitHub Login Simulation (github.com)</h4>
+            <h4>Simulated Login Target (Example: GitHub)</h4>
             <div class="form-group">
               <label>Username / Email</label>
-              <input type="text" value="octocat@github.com" autocomplete="username">
+              <input type="text" id="demo-user-input" value="prakhyat@example.com" autocomplete="username">
             </div>
             <div class="form-group">
               <label>Password</label>
               <div style="position: relative;">
-                <input type="password" value="SuperSecureP@ss2026!" autocomplete="current-password">
+                <input type="password" id="demo-pass-input" value="SuperSecureP@ss2026!" autocomplete="current-password">
               </div>
             </div>
             <div class="form-group">
@@ -183,13 +202,13 @@
                 <input type="text" placeholder="e.g. 849204" autocomplete="one-time-code">
               </div>
             </div>
-            <button type="submit" class="btn primary-btn">Sign In to GitHub (Triggers Auto-Save Prompt)</button>
+            <button type="submit" id="demo-signin-btn" class="btn primary-btn">Sign In (Triggers In-Page Auto-Save Prompt)</button>
           </form>
 
           <div class="test-form">
             <h4>Sample 2FA Secret Key for Testing</h4>
             <p style="font-size:12px; color:#06b6d4; margin-bottom:0;">
-              Copy sample key to test: <code style="background:rgba(255,255,255,0.1); padding:2px 6px; border-radius:4px;">JBSWY3DPEHPK3PXP</code>
+              Copy sample key to test TOTP: <code style="background:rgba(255,255,255,0.1); padding:2px 6px; border-radius:4px;">JBSWY3DPEHPK3PXP</code>
             </p>
           </div>
         </div>
@@ -197,13 +216,14 @@
 
       <!-- Demo Options View -->
       <div id="demo-options-view" style="display: none; height: 750px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color);">
-        <iframe src="options/options.html" style="width: 100%; height: 100%; border: none;"></iframe>
+        <iframe src="../options/options.html" style="width: 100%; height: 100%; border: none;"></iframe>
       </div>
     </main>
   </div>
 
-  <script src="crypto.js"></script>
-  <script src="content.js"></script>
+  <script src="chrome-polyfill.js"></script>
+  <script src="../crypto.js"></script>
+  <script src="../content.js"></script>
   <script>
     function switchDemo(type) {
       const popView = document.getElementById('demo-popup-view');
@@ -221,6 +241,17 @@
         optView.style.display = 'block';
         buttons[1].classList.add('active');
       }
+    }
+
+    function resetDevStorage() {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('ciphervault_')) {
+          localStorage.removeItem(k);
+        }
+      });
+      const iframe = document.getElementById('popup-iframe');
+      if (iframe) iframe.src = iframe.src;
+      alert('Mock vault storage reset! You can now set up a fresh vault.');
     }
   </script>
 </body>

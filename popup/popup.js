@@ -7,7 +7,9 @@
 document.addEventListener('DOMContentLoaded', () => {
   const chrome = (typeof window !== 'undefined' && window.chrome?.storage?.local)
     ? window.chrome
-    : {
+    : window.parent !== window && location.origin === document.location.ancestorOrigins?.[0] && window.parent.__cvMockChrome
+      ? window.parent.__cvMockChrome
+      : {
         storage: {
           local: {
             get(keys, cb) {
@@ -181,13 +183,22 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    lockBtn.addEventListener('click', () => {
+    function clearUnlockedView() {
       stopTotpTicker();
       activeKey = null;
       window.tempKey = null;
       decryptedItems = [];
-      chrome.runtime.sendMessage({ action: 'LOCK_VAULT' });
+      vaultItemsList.replaceChildren();
       showView('unlock');
+    }
+
+    chrome.runtime.onMessage.addListener(message => {
+      if (message.action === 'VAULT_LOCKED' && activeKey) clearUnlockedView();
+    });
+
+    lockBtn.addEventListener('click', () => {
+      clearUnlockedView();
+      chrome.runtime.sendMessage({ action: 'LOCK_VAULT' });
       showToast('Vault Locked');
     });
 
@@ -271,7 +282,7 @@ document.addEventListener('DOMContentLoaded', () => {
         encryptedVault: encrypted
       });
 
-      chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
+      await chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
       decryptedItems = [];
       await cacheVaultForAutofill();
       showView('unlocked');
@@ -323,7 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.tempKey = activeKey;
 
       await loadAndDecryptVault(data.encryptedVault);
-      chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
+      await chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
       showView('unlocked');
       showToast('Vault Unlocked');
     } catch (err) {
@@ -370,8 +381,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           });
           if (hasNew) {
-            await saveVaultData();
-            chrome.runtime.sendMessage({ action: 'ACK_PENDING_CAPTURED_ITEMS' }).catch(() => {});
+            if (!await saveVaultData()) return;
+            chrome.runtime.sendMessage({ action: 'ACK_PENDING_CAPTURED_ITEMS', ids: res.items.map(item => item.id) }).catch(() => {});
             renderVaultItems();
           }
         }
@@ -393,6 +404,7 @@ document.addEventListener('DOMContentLoaded', () => {
       await chrome.storage.local.set({ encryptedVault: encrypted });
       // Keep background cache in sync
       await cacheVaultForAutofill();
+      return true;
     } catch (err) {
       console.error('Save failed:', err);
       showToast('Failed to save vault!');
@@ -493,7 +505,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let filtered = decryptedItems.filter((item) => {
       return (
-        item.title.toLowerCase().includes(query) ||
+        (item.title || '').toLowerCase().includes(query) ||
         item.username.toLowerCase().includes(query) ||
         (item.url  ? item.url.toLowerCase().includes(query)  : false) ||
         (item.totp ? item.totp.toLowerCase().includes(query) : false)

@@ -3,7 +3,6 @@
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-blue?style=for-the-badge&logo=googlechrome)
 ![Security](https://img.shields.io/badge/Security-AES--256--GCM-green?style=for-the-badge&logo=bitwarden)
 ![2FA Authenticator](https://img.shields.io/badge/2FA-RFC%206238%20TOTP-orange?style=for-the-badge&logo=authy)
-![Audit Status](https://img.shields.io/badge/Audit-Remediated%20%26%20Hardened-brightgreen?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-purple?style=for-the-badge)
 
 **CipherVault** is a hardened, zero-knowledge **Manifest V3 browser extension** engineered with native browser cryptography (**Web Crypto API**). It encrypts credentials and **2FA Authenticator secret keys** client-side using **AES-256-GCM** with key derivation via **PBKDF2 (SHA-256, 100,000 iterations)**.
@@ -16,27 +15,16 @@
 - **AES-GCM Sentinel Authentication**: Eliminates stored password hashes. Master password validity is authenticated via an authenticated ciphertext sentinel (`authCheck`).
 - **Built-in 2FA TOTP Authenticator**: Google Authenticator & Microsoft Authenticator compatible (RFC 6238). Generates ticking 6-digit TOTP codes every 30 seconds using Web Crypto HMAC-SHA1.
 - **Automatic Password Capture ("Save Password?")**: Automatically detects form submissions on web pages, extracts credentials, and displays a glassmorphic floating prompt: *"Save Password to CipherVault?"*.
-- **Shadow DOM UI Isolation**: All in-page autofill modals, badges, and auto-capture prompts are encapsulated inside an isolated Shadow DOM (`#ciphervault-extension-root`), preventing host page CSS or script tampering.
-- **Strict Anti-Phishing Domain Matching**: Exact hostname and subdomain suffix verification prevents credentials from leaking to lookalike or attacker-controlled domains (e.g., `paypal.com.attacker.com`).
+- **Shadow DOM UI Isolation**: All in-page autofill modals, badges, and auto-capture prompts are encapsulated inside an isolated Shadow DOM (`#ciphervault-extension-root`), to keep the extension UI styles separate from host page styles.
+- **Hostname Matching**: Exact hostname and subdomain suffix verification filters out unrelated hostnames (e.g., `paypal.com.attacker.com`).
 - **Manifest V3 Compliance**: Built with modern service workers (`background.js`), background alarm timers, and context menus.
 - **Real-Time Security Health & 2FA Audit**: Automated calculation of vault health score (0-100%), 2FA adoption rate, weak password detection, cross-site password reuse warnings, and password aging alerts.
 
 ---
 
-## 🛡️ Security Audit & Hardening (v1.1.0)
+## Security design
 
-CipherVault has undergone a rigorous security and cryptographic audit, resolving all critical vulnerabilities:
-
-| Vulnerability Remediated | Description & Hardening Applied |
-| :--- | :--- |
-| **Sentinel Authentication** | Replaced single-round SHA-256 password hash storage with AES-256-GCM authenticated sentinel verification (`createAuthCheck` / `verifyKey`). Zero password hashes are stored in local storage. |
-| **Unbiased CSPRNG Generation** | Replaced modulo bias in random character selection with an unbiased CSPRNG rejection-sampling algorithm over `crypto.getRandomValues()`. |
-| **IPC Message Isolation** | Added strict `sender.id` verification and segregated extension internal pages (`popup`, `options`) from untrusted web `content.js` scripts, completely preventing global credential dumps. |
-| **Domain Anti-Phishing** | Replaced substring search (`itemHost.includes(hostname)`) with strict hostname and subdomain suffix matching (`callerHost === itemHost \|\| callerHost.endsWith('.' + itemHost)`). |
-| **Shadow DOM Encapsulation** | Mounted in-page autofill buttons, badges, and the auto-capture prompt inside a closed Shadow DOM root, isolating them from hostile web page styles and scripts. |
-| **CSV Formula Injection Shield** | Exported CSV cells starting with `=`, `+`, `-`, or `@` are safely escaped with a leading single quote, protecting spreadsheets from command injection. |
-| **RFC 4180 Resilient CSV Parser** | Implemented a robust state-machine CSV parser supporting multi-line cells, escaped quotes (`""`), and CRLF/LF line breaks. |
-| **Secure Clipboard Clearance** | Implemented automatic 15-second clipboard clearing timers for copied passwords and 2FA tokens. |
+CipherVault is a portfolio prototype. Use the testbench with sample credentials. The security dashboard checks password strength, reuse, age, and TOTP coverage. The browser extension requests access to web pages to detect login forms and offer autofill and password capture.
 
 ---
 
@@ -156,7 +144,8 @@ For local development and testing outside the Chrome extension runtime:
    ```
    http://localhost:8000/dev-testbench/index.html
    ```
-3. Test master password setup, 2FA code generation, the password generator, and simulated form auto-capture.
+3. Initialize the demo vault, submit the sample login, and choose **Save to Vault**. Use **Reopen popup preview**, then unlock the vault to see the captured item.
+4. Try the password generator and open the security dashboard.
 
 ---
 
@@ -178,4 +167,4 @@ For local development and testing outside the Chrome extension runtime:
 
 ## 📄 License
 
-MIT License. Developed for secure personal credential management and security demonstrations.
+MIT License.

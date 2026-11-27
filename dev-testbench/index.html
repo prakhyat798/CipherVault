@@ -176,13 +176,14 @@
       <div id="demo-popup-view" class="demo-grid">
         <!-- Frame 1: Live Extension Popup -->
         <div class="popup-frame-box">
+          <button type="button" onclick="document.getElementById('popup-iframe').contentWindow.location.reload()">Reopen popup preview</button>
           <iframe src="../popup/popup.html" id="popup-iframe"></iframe>
         </div>
 
         <!-- Frame 2: Simulated Target Website for Autofill & Auto-Capture Testing -->
         <div class="test-forms-card">
           <h3>In-Page Auto-Capture & Form Testbench</h3>
-          <p>Submit the form below to test the automatic <strong>"Save Password to CipherVault?"</strong> prompt modal live!</p>
+          <p>After saving, reopen the popup preview and unlock it to see the captured entry. Submit the form below to test the automatic <strong>"Save Password to CipherVault?"</strong> prompt modal live!</p>
 
           <form class="test-form" onsubmit="event.preventDefault(); return false;">
             <h4>Simulated Login Target (Example: GitHub)</h4>
@@ -249,8 +250,7 @@
           localStorage.removeItem(k);
         }
       });
-      const iframe = document.getElementById('popup-iframe');
-      if (iframe) iframe.src = iframe.src;
+      location.reload();
       alert('Mock vault storage reset! You can now set up a fresh vault.');
     }
   </script>

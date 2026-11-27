@@ -8,12 +8,23 @@ import './crypto.js';
 
 let isUnlocked = false;
 let sessionUnlockTime = null;
-let autoLockMinutes = 15;
+let deadline = null;
 
 // In-memory vault cache — populated when popup unlocks, cleared on lock.
 // Allows content script to request matching credentials without needing
 // to decrypt the vault again (decryption key lives only in popup memory).
 let cachedVaultItems = [];
+const restoreSession = chrome.storage.session.get(['vaultSession', 'cachedVaultItems']).then(data => {
+  if (!data.vaultSession) return;
+  deadline = data.vaultSession.deadline;
+  if (deadline !== null && deadline <= Date.now()) {
+    lockVault("Auto-lock timeout reached.");
+    return;
+  }
+  isUnlocked = true;
+  sessionUnlockTime = data.vaultSession.started;
+  cachedVaultItems = data.cachedVaultItems || [];
+}).catch(console.error);
 
 // ──────────────────────────────────────────────
 // Initialization
@@ -97,17 +108,18 @@ function isDomainMatch(itemUrl, callerHostname) {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "ciphervault-autolock") {
-    lockVault("Auto-lock timeout reached.");
+    void restoreSession.then(() => lockVault("Auto-lock timeout reached."));
   }
 });
 
 function lockVault(reason = "") {
   isUnlocked = false;
   sessionUnlockTime = null;
+  deadline = null;
   cachedVaultItems = []; // Clear in-memory vault on lock
   chrome.alarms.clear("ciphervault-autolock");
   if (chrome.storage.session) {
-    chrome.storage.session.remove(["cachedVaultItems", "pendingCapturedItems"]).catch(() => {});
+    chrome.storage.session.remove(["vaultSession", "cachedVaultItems", "pendingCapturedItems"]).catch(() => {});
   }
   chrome.runtime.sendMessage({ action: "VAULT_LOCKED", reason }).catch(() => {});
 }
@@ -117,6 +129,14 @@ function lockVault(reason = "") {
 // ──────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  restoreSession.then(() => {
+    if (deadline !== null && deadline <= Date.now()) lockVault("Auto-lock timeout reached.");
+    dispatchMessage(message, sender, sendResponse);
+  }).catch(() => sendResponse({ status: "error" }));
+  return true;
+});
+
+function dispatchMessage(message, sender, sendResponse) {
   if (!sender || sender.id !== chrome.runtime.id) {
     sendResponse({ status: "error", message: "Unauthorized sender extension ID" });
     return false;
@@ -135,16 +155,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ status: "forbidden", message: "Only internal extension pages can signal unlock" });
         return false;
       }
-      isUnlocked = true;
-      sessionUnlockTime = Date.now();
-      chrome.storage.local.get(["vaultSettings"], (res) => {
-        const mins = res.vaultSettings?.autoLockMinutes || 15;
-        autoLockMinutes = mins;
-        if (mins > 0) {
-          chrome.alarms.create("ciphervault-autolock", { delayInMinutes: mins });
+      chrome.storage.local.get(["vaultSettings"]).then(async res => {
+        const mins = res.vaultSettings?.autoLockMinutes ?? 15;
+        sessionUnlockTime = Date.now();
+        deadline = mins > 0 ? sessionUnlockTime + mins * 60_000 : null;
+        isUnlocked = true;
+        await chrome.storage.session.set({ vaultSession: { started: sessionUnlockTime, deadline } });
+        if (deadline !== null) {
+          await chrome.alarms.create("ciphervault-autolock", { when: deadline });
+        } else {
+          await chrome.alarms.clear("ciphervault-autolock");
         }
-      });
-      sendResponse({ status: "ok", isUnlocked: true });
+        sendResponse({ status: "ok", isUnlocked: true });
+      }).catch(() => sendResponse({ status: "error" }));
       break;
 
     // Internal popup/options calls this after decrypting vault
@@ -153,7 +176,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ status: "forbidden", message: "Only internal extension pages can cache vault" });
         return false;
       }
-      if (Array.isArray(message.items)) {
+      if (isUnlocked && Array.isArray(message.items)) {
         cachedVaultItems = message.items;
         if (chrome.storage.session) {
           chrome.storage.session.set({ cachedVaultItems: message.items }).catch(() => {});
@@ -184,10 +207,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ status: "forbidden" });
         return false;
       }
-      if (chrome.storage.session) {
-        chrome.storage.session.remove("pendingCapturedItems").catch(() => {});
-      }
-      sendResponse({ status: "ok" });
+      const acknowledged = new Set(Array.isArray(message.ids) ? message.ids : []);
+      updatePendingCaptures(items => items.filter(item => !acknowledged.has(item.id)))
+        .then(() => sendResponse({ status: "ok" }))
+        .catch(() => sendResponse({ status: "error" }));
       break;
     }
 
@@ -280,7 +303,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const cred = message.credential || {};
       saveCapturedCredential(cred, callerHost).then((res) => {
         sendResponse(res);
-      });
+      }).catch(() => sendResponse({ status: "error" }));
       return true; // async
     }
 
@@ -289,12 +312,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
   }
 
-  return true;
-});
+}
 
 // ──────────────────────────────────────────────
 // Auto-capture helper (In-Memory / Session Only - Zero Plaintext Disk Leaks)
 // ──────────────────────────────────────────────
+
+let pendingCaptureUpdate = Promise.resolve();
+
+function updatePendingCaptures(update) {
+  const operation = pendingCaptureUpdate.then(async () => {
+    const { pendingCapturedItems = [] } = await chrome.storage.session.get("pendingCapturedItems");
+    await chrome.storage.session.set({ pendingCapturedItems: update(pendingCapturedItems) });
+  });
+  pendingCaptureUpdate = operation.catch(() => {});
+  return operation;
+}
 
 async function saveCapturedCredential(cred, callerHost) {
   const verifiedUrl = cred.url && callerHost && cred.url.includes(callerHost) ? cred.url : `https://${callerHost}`;
@@ -313,10 +346,7 @@ async function saveCapturedCredential(cred, callerHost) {
 
   // Store in session storage ONLY (volatile memory, cleared on browser close, never persisted in chrome.storage.local)
   if (chrome.storage.session) {
-    const res = await chrome.storage.session.get(["pendingCapturedItems"]);
-    const list = res.pendingCapturedItems || [];
-    list.unshift(newItem);
-    await chrome.storage.session.set({ pendingCapturedItems: list });
+    await updatePendingCaptures(items => [newItem, ...items]);
   }
 
   // Notify any active extension window (popup or options) to persist encrypted item immediately

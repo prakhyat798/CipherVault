@@ -91,13 +91,24 @@
       return path ? (location.origin + '/' + path.replace(/^\//, '')) : location.origin;
     },
     sendMessage(message, callback) {
+      let result = { status: 'ok', isUnlocked: false };
+      if (message.action === 'SAVE_AUTO_CAPTURED_CREDENTIAL') {
+        const { username, password, url } = message.credential;
+        const item = { id: crypto.randomUUID(), title: location.hostname, username, password, url, notes: "", updatedAt: Date.now() };
+        (memoryStore.pendingCapturedItems ||= []).push(item);
+        result = { status: 'saved' };
+      } else if (message.action === 'GET_PENDING_CAPTURED_ITEMS') {
+        result.items = structuredClone(memoryStore.pendingCapturedItems || []);
+      } else if (message.action === 'ACK_PENDING_CAPTURED_ITEMS') {
+        memoryStore.pendingCapturedItems = (memoryStore.pendingCapturedItems || []).filter(item => !message.ids.includes(item.id));
+      }
       if (channel) {
         try { channel.postMessage(message); } catch (_) {}
       }
       if (typeof callback === 'function') {
-        setTimeout(() => callback({ status: 'ok', isUnlocked: true }), 0);
+        setTimeout(() => callback(result), 0);
       }
-      return Promise.resolve({ status: 'ok', isUnlocked: true });
+      return Promise.resolve(result);
     },
     onMessage: {
       addListener(listener) {

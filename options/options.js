@@ -1,6 +1,5 @@
 /**
  * CipherVault - Options & Security Audit Dashboard Controller
- * Supports real Google Sign-In via chrome.identity, Google Drive cloud sync,
  * master password management, import/export, and 2FA security audit.
  */
 
@@ -241,7 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.tempKey = activeKey;
         await loadVaultData();
 
-        chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
+        await chrome.runtime.sendMessage({ action: 'UNLOCK_SUCCESS' });
         hideLockOverlay();
         showToast('Dashboard Unlocked');
       } catch (err) {
@@ -250,12 +249,22 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    lockDashboardBtn.addEventListener('click', () => {
+    function clearUnlockedView() {
       activeKey = null;
       window.tempKey = null;
       decryptedVault = [];
-      chrome.runtime.sendMessage({ action: 'LOCK_VAULT' });
+      vaultTableBody.replaceChildren();
+      auditIssuesList.replaceChildren();
       showLockOverlay();
+    }
+
+    chrome.runtime.onMessage.addListener(message => {
+      if (message.action === 'VAULT_LOCKED' && activeKey) clearUnlockedView();
+    });
+
+    lockDashboardBtn.addEventListener('click', () => {
+      clearUnlockedView();
+      chrome.runtime.sendMessage({ action: 'LOCK_VAULT' });
       showToast('Vault Locked');
     });
 
